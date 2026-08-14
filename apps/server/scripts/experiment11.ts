@@ -23,8 +23,16 @@ const benchmarksDir = path.resolve(__dirname, '../../../benchmarks');
 const tracesDir = path.resolve(__dirname, '../../traces');
 
 // Experiment constraints
-const REPS = 9;
+const REPS = parseInt(process.env.REPS || '9', 10);
 const DELAY_MS = 4000; // 15 RPM = 4 seconds/request
+
+const FIXED_REGIONS: Record<string, {x:number,y:number,w:number,h:number}> = {
+  "canvas-1.json": { x: 0, y: 0, w: 800, h: 600 },
+  "canvas-2.json": { x: 0, y: 0, w: 800, h: 600 },
+  "canvas-3.json": { x: 0, y: 0, w: 800, h: 600 },
+  "canvas-4.json": { x: 0, y: 0, w: 800, h: 600 },
+  "canvas-5.json": { x: 0, y: 0, w: 800, h: 600 }
+};
 
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -39,9 +47,18 @@ function shuffle<T>(array: T[]): T[] {
   return array;
 }
 
-// Generate blank PNG buffer for dummy rasterization
+// Generate noise PNG buffer so Gemini vision encoder doesn't auto-crop transparent pixels
 function generateBlankPngBase64(size: number): string {
   const png = new PNG({ width: size, height: size });
+  for (let y = 0; y < png.height; y++) {
+    for (let x = 0; x < png.width; x++) {
+      const idx = (png.width * y + x) << 2;
+      png.data[idx] = Math.floor(Math.random() * 255);
+      png.data[idx+1] = Math.floor(Math.random() * 255);
+      png.data[idx+2] = Math.floor(Math.random() * 255);
+      png.data[idx+3] = 255;
+    }
+  }
   return PNG.sync.write(png).toString('base64');
 }
 
@@ -87,6 +104,10 @@ async function runExperiment() {
     console.log(`[${i + 1}/${queue.length}] Running ${configId} - ${task.canvasFile} (Rep ${task.rep})`);
 
     const imageBase64 = generateBlankPngBase64(armConfig.resolution);
+    const imageBytes = Math.floor(imageBase64.length * 0.75);
+    const region = FIXED_REGIONS[task.canvasFile];
+    
+    console.log(`  -> Sending payload: configId=${configId}, resolution=${armConfig.resolution}px, region=${region.w}x${region.h}, bytes=${imageBytes}`);
 
     try {
       const response = await fastify.inject({
@@ -96,7 +117,7 @@ async function runExperiment() {
           imageBase64,
           format: 'png',
           prompt: 'Identify the handwritten text and convert it to markdown.',
-          context: {}, // Dummy context
+          context: { cropBounds: FIXED_REGIONS[task.canvasFile] },
           t_capture: 10,
           t_dispatch: 5,
           configId: configId,
@@ -119,7 +140,7 @@ async function runExperiment() {
         await fastify.inject({
           method: 'POST',
           url: `/request/${requestId}/metrics`,
-          body: { event: 'rendered', t_render: 100, outcome: 'accepted' }
+          body: { event: 'rendered', t_render: 100, outcome: 'auto_accepted' }
         });
       }
 
@@ -133,56 +154,8 @@ async function runExperiment() {
     }
   }
 
-  console.log('\n--- Experiment Queue Completed. Aggregating Traces ---');
-  await delay(1000); // Give server a second to flush file writers
-  aggregateTraces(sessionId);
-}
-
-function aggregateTraces(sessionId: string) {
-  const traceFile = path.join(tracesDir, `session-${sessionId}.jsonl`);
-  if (!fs.existsSync(traceFile)) {
-    console.error('Trace file not found! Server may not have written logs.');
-    return;
-  }
-
-  const rawTraces = fs.readFileSync(traceFile, 'utf8').trim().split('\n');
-  const traces: TraceEvent[] = rawTraces.map(l => JSON.parse(l));
-
-  const arms = Object.keys(MODEL_CONFIG.experimentArms);
-
-  arms.forEach(arm => {
-    const armTraces = traces.filter(t => t.config_id === arm);
-    if (armTraces.length === 0) {
-      console.log(`\nArm ${arm}: No traces recorded.`);
-      return;
-    }
-
-    // Metrics
-    const acceptedTraces = armTraces.filter(t => t.outcome === 'accepted');
-    const totalRequests = armTraces.length;
-    
-    // Sort latency
-    const latencies = armTraces.map(t => t.latency_ms.e2e).sort((a, b) => a - b);
-    const p50 = latencies[Math.floor(latencies.length * 0.5)] || 0;
-    const p95 = latencies[Math.floor(latencies.length * 0.95)] || 0;
-    
-    // Means
-    const meanTokens = armTraces.reduce((sum, t) => sum + t.tokens.total, 0) / totalRequests;
-    const meanCost = armTraces.reduce((sum, t) => sum + t.cost_usd, 0) / totalRequests;
-    
-    // DAR (Defect Acceptance Rate) = accepted / total returns. 
-    // Here all successful requests are accepted, so DAR is technically 1.0, 
-    // unless there were explicit discards.
-    const dar = acceptedTraces.length / totalRequests;
-
-    console.log(`\n===== RESULTS FOR ${arm} =====`);
-    console.log(`Total Traces : ${totalRequests}`);
-    console.log(`P50 e2e      : ${p50.toFixed(2)} ms`);
-    console.log(`P95 e2e      : ${p95.toFixed(2)} ms`);
-    console.log(`Mean Tokens  : ${meanTokens.toFixed(2)} tokens`);
-    console.log(`Mean Cost    : $${meanCost.toFixed(6)}`);
-    console.log(`DAR          : ${(dar * 100).toFixed(1)}%`);
-  });
+  console.log('\n--- Experiment Queue Completed ---');
+  console.log(`To analyze traces, run the separate analyze-experiment.ts script.`);
 }
 
 runExperiment().catch(console.error);

@@ -111,7 +111,7 @@ export const TraceEventSchema = z.object({
     total: z.number(),
   }),
   cost_usd: z.number(),
-  outcome: z.enum(["accepted", "discarded", "cancelled", "superseded", "timeout", "error"]),
+  outcome: z.enum(["accepted", "discarded", "cancelled", "superseded", "timeout", "error", "auto_accepted"]),
   error: z.string().nullable(),
   retries: z.number(),
 });

@@ -50,10 +50,15 @@ function DraftContent({ shape }: { shape: DraftShape }) {
   const markdownRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
 
-  // Fixed font size proportional to shape dimensions — stable throughout streaming.
-  // 16% of the shorter dimension gives a readable, proportional size without being overwhelming.
+  // Use the same 3-tier scaling as ConfirmedContentShape so it doesn't jump upon accept.
   const shorter = Math.min(shape.props.w, shape.props.h);
-  const fontSize = Math.max(14, Math.min(shorter * 0.16, 64));
+  const len = content.trim().length;
+  const multiplier = len <= 8 ? 0.40 : len <= 60 ? 0.25 : 0.15;
+  const fontSize = Math.max(14, Math.min(shorter * multiplier, 1024));
+  
+  const buttonFontSize = Math.max(12, fontSize * 0.25);
+  const buttonPaddingY = Math.max(4, buttonFontSize * 0.3);
+  const buttonPaddingX = Math.max(12, buttonFontSize * 0.9);
 
   useEffect(() => {
     if (status !== 'streaming') return;
@@ -64,8 +69,9 @@ function DraftContent({ shape }: { shape: DraftShape }) {
     // 32px total vertical padding (16px top + 16px bottom) + 8px gap + 8px buttons top-border padding
     const requiredHeight = markdownHeight + buttonsHeight + 48;
 
-    // Only grow — never set a smaller value (which would cause an infinite shrink→measure→grow loop)
-    if (requiredHeight > shape.props.h) {
+    // Allow both growing and shrinking (to fix the "partial empty box" bug when font size drops tiers)
+    // We use a 5px threshold to prevent infinite scrollbar measure loops.
+    if (Math.abs(requiredHeight - shape.props.h) > 5) {
       editor.updateShape({ id: shape.id, type: 'draft', props: { h: requiredHeight } });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +115,7 @@ function DraftContent({ shape }: { shape: DraftShape }) {
       >
         <button
           className="tl-focus-ring"
-          style={{ padding: '4px 12px', cursor: 'pointer', background: 'var(--slate, #3D5A80)', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: 600, fontFamily: 'var(--font-ui, sans-serif)', fontSize: '13px' }}
+          style={{ padding: `${buttonPaddingY}px ${buttonPaddingX}px`, cursor: 'pointer', background: 'var(--slate, #3D5A80)', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: 600, fontFamily: 'var(--font-ui, sans-serif)', fontSize: `${buttonFontSize}px` }}
           onPointerDown={e => e.stopPropagation()}
           onPointerUp={e => e.stopPropagation()}
           onClick={e => {
@@ -121,7 +127,7 @@ function DraftContent({ shape }: { shape: DraftShape }) {
         </button>
         <button
           className="tl-focus-ring"
-          style={{ padding: '4px 12px', cursor: 'pointer', background: 'transparent', color: 'var(--coral, #D64550)', border: '1px solid var(--coral, #D64550)', borderRadius: '4px', fontFamily: 'var(--font-ui, sans-serif)', fontSize: '13px' }}
+          style={{ padding: `${buttonPaddingY}px ${buttonPaddingX}px`, cursor: 'pointer', background: 'transparent', color: 'var(--coral, #D64550)', border: '1px solid var(--coral, #D64550)', borderRadius: '4px', fontFamily: 'var(--font-ui, sans-serif)', fontSize: `${buttonFontSize}px` }}
           onPointerDown={e => e.stopPropagation()}
           onPointerUp={e => e.stopPropagation()}
           onClick={e => {
@@ -201,6 +207,9 @@ export class DraftShapeUtil extends BaseBoxShapeUtil<any> {
       return null
     }
 
+    const shorter = Math.min(shape.props.w, shape.props.h);
+    const pendingFontSize = Math.max(14, Math.min(shorter * 0.30, 1024));
+
     if (status === 'pending') {
       return (
         <HTMLContainer>
@@ -217,7 +226,7 @@ export class DraftShapeUtil extends BaseBoxShapeUtil<any> {
               justifyContent: 'center',
               color: 'var(--amber, #E0A458)',
               fontFamily: 'var(--font-ui, sans-serif)',
-              fontSize: '13px',
+              fontSize: `${pendingFontSize}px`,
               fontWeight: 500,
               pointerEvents: 'all'
             }}
@@ -241,6 +250,7 @@ export class DraftShapeUtil extends BaseBoxShapeUtil<any> {
               padding: '16px',
               color: 'var(--coral, #D64550)',
               fontFamily: 'var(--font-ui, sans-serif)',
+              fontSize: `${Math.max(14, pendingFontSize * 0.8)}px`,
               display: 'flex',
               flexDirection: 'column',
               gap: '8px',

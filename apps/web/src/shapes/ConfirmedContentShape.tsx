@@ -42,13 +42,13 @@ export class ConfirmedContentShapeUtil extends BaseBoxShapeUtil<any> {
 
     // Scale font-size to the shape's dimensions so output visually matches input scale.
     // 3 tiers based on content density:
-    //   very short (≤8 chars, e.g. "5", "x²"):  28% of shorter dimension
-    //   medium (≤60 chars, e.g. "x = 42"):       16%
-    //   long / multi-line (>60 chars):             9%
+    //   very short (≤8 chars, e.g. "5", "x²"):  40% of shorter dimension
+    //   medium (≤60 chars, e.g. "x = 42"):       25%
+    //   long / multi-line (>60 chars):             15%
     const shorter = Math.min(w, h);
     const len = content.trim().length;
-    const multiplier = len <= 8 ? 0.28 : len <= 60 ? 0.16 : 0.09;
-    const fontSize = Math.max(14, Math.min(shorter * multiplier, 72));
+    const multiplier = len <= 8 ? 0.40 : len <= 60 ? 0.25 : 0.15;
+    const fontSize = Math.max(14, Math.min(shorter * multiplier, 1024));
 
     return (
       <HTMLContainer>

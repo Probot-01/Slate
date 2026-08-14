@@ -15,7 +15,7 @@ const __dirname = path.dirname(__filename);
 const ratesPath = path.resolve(__dirname, '../config/rates.json');
 const rates = JSON.parse(fs.readFileSync(ratesPath, 'utf8'));
 
-const fastify = Fastify({ logger: true });
+const fastify = Fastify({ logger: true, bodyLimit: 50 * 1024 * 1024 });
 
 // In-memory trace state for requests awaiting finalization
 const pendingTraces = new Map<string, any>();
@@ -33,8 +33,11 @@ fastify.post('/request', async (request, reply) => {
   reply.raw.setHeader('Connection', 'keep-alive');
   reply.raw.flushHeaders();
 
-  const model = MODEL_CONFIG.default;
-  const adapter = new GeminiAdapter({ model });
+  const armConfig = configId && configId in MODEL_CONFIG.experimentArms 
+    ? MODEL_CONFIG.experimentArms[configId as keyof typeof MODEL_CONFIG.experimentArms] 
+    : { model: MODEL_CONFIG.default };
+  const model = armConfig.model;
+  const adapter = new GeminiAdapter(armConfig);
   
   const reqStart = performance.now();
   let firstByteTime = 0;
@@ -267,12 +270,17 @@ fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (req, bo
 });
 
 const PORT = Number(process.env.PORT ?? 3000);
-fastify.listen({ port: PORT, host: '0.0.0.0' }, (err) => {
-  if (err) {
-    fastify.log.error(err);
-    process.exit(1);
-  }
-  console.log(`[slate-server] listening on http://0.0.0.0:${PORT}`);
-});
+
+// Only bind to port if this file is run directly (not imported by a script)
+const isScript = process.argv[1] && process.argv[1].includes('scripts');
+if (!isScript) {
+  fastify.listen({ port: PORT, host: '0.0.0.0' }, (err) => {
+    if (err) {
+      fastify.log.error(err);
+      process.exit(1);
+    }
+    console.log(`[slate-server] listening on http://0.0.0.0:${PORT}`);
+  });
+}
 
 export default fastify;
