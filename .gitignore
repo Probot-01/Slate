@@ -40,5 +40,4 @@ coverage
 # macOS
 .DS_Store
 
-# Traces (specific to Slate)
-/apps/traces/
+

@@ -4,6 +4,21 @@ A precision spatial-reasoning tool that turns handwritten ink on an infinite can
 
 ---
 
+## Documentation
+
+| File | Contents |
+| :--- | :--- |
+| [README.md](./README.md) | Setup, architecture, context-extraction strategy, latency budget, known limitations |
+| [METRICS.md](./METRICS.md) | Trace schema, segment definitions, token accounting, rate table, KPI formulas |
+| [REPORT.md](./REPORT.md) | Experiment protocol, arms, p50/p95 tables, latency chart, optimisations, recommendation |
+| [AI_USAGE.md](./AI_USAGE.md) | Every place AI tools were used, what they got wrong, and how each issue was caught |
+| [ATTRIBUTION.md](./ATTRIBUTION.md) | All third-party libraries and external services with versions and licences |
+| [traces/experiment11-traces.jsonl](./traces/experiment11-traces.jsonl) | 135 raw JSONL trace lines from the full scaling experiment (tagged `exp11_`) |
+| [traces/canvas-1.json](./traces/canvas-1.json) · [canvas-2](./traces/canvas-2.json) · [canvas-3](./traces/canvas-3.json) · [canvas-4](./traces/canvas-4.json) · [canvas-5](./traces/canvas-5.json) | Five fixed benchmark canvas fixtures (equation, sketch, question, mixed, ambiguous) |
+| [apps/report-assets/experiment-summary.csv](./apps/report-assets/experiment-summary.csv) | Aggregated p50/p95/tokens/cost per arm |
+| [apps/report-assets/p95-latency-by-arm.png](./apps/report-assets/p95-latency-by-arm.png) | p95 latency bar chart |
+
+
 ## Setup
 
 > Requires Node.js ≥ 20 and Python ≥ 3.9.
