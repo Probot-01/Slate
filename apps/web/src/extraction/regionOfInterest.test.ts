@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeRegionOfInterest, ShapeRecord } from './regionOfInterest';
+import { computeRegionOfInterest, type ShapeRecord } from './regionOfInterest';
 
 describe('computeRegionOfInterest', () => {
   it('handles a single cluster correctly (no jump)', () => {

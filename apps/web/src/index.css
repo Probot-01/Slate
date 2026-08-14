@@ -1,12 +1,107 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
+
+:root {
+  /* ── Slate Design Tokens ── */
+  --paper: #FAFAF8;
+  --ink: #1A1A1E;
+  --graphite: #6B6B75;
+  --slate: #3D5A80;
+  --amber: #E0A458;
+  --coral: #D64550;
+
+  /* ── Typography ── */
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Consolas', 'Monaco', monospace;
+}
+
 html, body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
 }
 
 #root {
   width: 100vw;
   height: 100vh;
+}
+
+/* ── Focus ring utility ── */
+.tl-focus-ring:focus-visible {
+  outline: 2px solid var(--slate);
+  outline-offset: 2px;
+}
+
+/* ── Time-Lens diff animations ── */
+@keyframes tl-diff-fade-in {
+  from {
+    opacity: 0;
+    filter: drop-shadow(0 0 6px var(--amber));
+  }
+  to {
+    opacity: 1;
+    filter: drop-shadow(0 0 0px transparent);
+  }
+}
+
+@keyframes tl-diff-ghost-out {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tl-draft-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+/* ── Reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes tl-diff-fade-in {
+    from { opacity: 1; filter: none; }
+    to   { opacity: 1; filter: none; }
+  }
+  @keyframes tl-diff-ghost-out {
+    from { opacity: 0; }
+    to   { opacity: 0; }
+  }
+  @keyframes tl-draft-pulse {
+    0%, 100% { opacity: 1; }
+  }
+}
+
+/* ── Time-Lens scrubber custom styles ── */
+.tl-timeline-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  z-index: 2;
+  opacity: 0; /* invisible — the custom visual is underneath */
+}
+
+.tl-timeline-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+}
+
+.tl-timeline-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: transparent;
 }

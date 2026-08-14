@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateCPAD, calculateDAR, calculateWTR, calculateBC } from './kpiMath';
-import { TraceEvent } from '@slate/shared';
+import type { TraceEvent } from '@slate/shared';
 
 // Helper to create mock traces
 function createMockTrace(overrides: Partial<TraceEvent>): TraceEvent {
@@ -10,7 +10,7 @@ function createMockTrace(overrides: Partial<TraceEvent>): TraceEvent {
     ts_start: new Date().toISOString(),
     trigger: 'explicit',
     provider: 'google',
-    model: 'gemini-2.5-flash-lite',
+    model: 'gemini-3.5-flash-lite',
     effort: 'low',
     config_id: 'cfg_1',
     input: { crop_px: [100, 100], format: 'png', bytes: 100, zoom: 1, stroke_count: 1, prompt_chars: 10 },

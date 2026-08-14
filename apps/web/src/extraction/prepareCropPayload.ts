@@ -1,5 +1,6 @@
-import { Editor, exportToBlob, TLShapeId } from 'tldraw';
-import { BoundingBox, RegionOutput } from './regionOfInterest';
+import type { Editor, TLShapeId } from 'tldraw';
+import { Box } from 'tldraw';
+import type { BoundingBox, RegionOutput } from './regionOfInterest';
 
 export interface PrepareCropOptions {
   editor: Editor;
@@ -11,6 +12,7 @@ export interface CropPayload {
   imageBase64: string;
   format: "webp";
   cropBounds: BoundingBox;
+  cropPx: { w: number; h: number };
   zoom: number;
   strokeCount: number;
 }
@@ -38,40 +40,47 @@ export async function prepareCropPayload({
   
   const scale = resolution / longestEdge;
 
-  // Rasterize that padded region to a (resolution)px-longest-edge image
-  const blob = await exportToBlob({
-    editor,
-    ids: region.shapeIds as TLShapeId[],
+  const boundsToExport = new Box(paddedRegion.x, paddedRegion.y, exportW, exportH);
+
+  // Rasterize that padded region to a (resolution)px-longest-edge image.
+  // editor.toImage() internally calls bounds.clone(), so it needs a Box instance,
+  // not a plain { x, y, w, h } object.
+  const result = await editor.toImage(region.shapeIds as TLShapeId[], {
     format: 'webp',
-    opts: {
-      bounds: {
-        x: paddedRegion.x,
-        y: paddedRegion.y,
-        w: exportW,
-        h: exportH
-      },
-      scale: scale,
-      background: true
-    }
+    background: true,
+    scale: scale,
+    pixelRatio: 1, // Fixes token bloat by avoiding Tldraw's default 2x multiplier
+    bounds: boundsToExport
   });
 
-  const arrayBuffer = await blob.arrayBuffer();
-  // Using modern browser APIs to get base64 from Blob
+  // Measure actual exported blob dimensions
+  let actualW = 0;
+  let actualH = 0;
+  
   const imageBase64 = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onloadend = () => {
-      const result = reader.result as string;
-      const base64 = result.split(',')[1];
-      resolve(base64);
+      const resultData = reader.result as string;
+      
+      // Load into image to measure dimensions
+      const img = new Image();
+      img.onload = () => {
+        actualW = img.width;
+        actualH = img.height;
+        resolve(resultData.split(',')[1]);
+      };
+      img.onerror = reject;
+      img.src = resultData;
     };
     reader.onerror = reject;
-    reader.readAsDataURL(blob);
+    reader.readAsDataURL(result.blob);
   });
 
   return {
     imageBase64,
     format: 'webp',
     cropBounds: paddedRegion,
+    cropPx: { w: actualW, h: actualH },
     zoom: editor.getZoomLevel(),
     strokeCount: region.shapeIds.length
   };

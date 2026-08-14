@@ -1,4 +1,4 @@
-import { TraceEvent } from '@slate/shared';
+import type { TraceEvent } from '@slate/shared';
 
 // Represents partial trace data coming from the live SSE stream
 export interface StreamMetricsDelta {

@@ -1,4 +1,4 @@
-import { TraceEvent } from '@slate/shared';
+import type { TraceEvent } from '@slate/shared';
 import { BUDGET_MS } from './constants';
 
 /**

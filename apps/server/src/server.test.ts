@@ -173,4 +173,31 @@ describe('Trace Server Integration', () => {
     // For a cancelled request, t_render is 0
     expect(traceObj.latency_ms.t_render).toBe(0);
   });
+
+  it('handles timeout for hanging stream', async () => {
+    // Simulate a stream that never closes
+    await mockGeminiResponse(true); // abortSimulation = true (never closes)
+
+    const sessionId = 'sess_timeout';
+    const response = await fastify.inject({
+      method: 'POST',
+      url: '/request',
+      body: {
+        imageBase64: "base64",
+        format: "png",
+        prompt: "test",
+        context: { cropBounds: { w: 100, h: 100 }, shapes: [] },
+        t_capture: 10,
+        t_dispatch: 5,
+        configId: "cfg_1",
+        sessionId
+      }
+    });
+    
+    // We can't easily assert the file contents here if fastify.inject hangs for 22s.
+    await new Promise(r => setTimeout(r, 500));
+    
+    const traceObj = JSON.parse(fs.readFileSync(path.join(tracesDir, `session-${sessionId}.jsonl`), 'utf8').trim());
+    expect(traceObj.outcome).toBe('timeout');
+  }, 30000);
 });

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { TraceEventSchema } from '@slate/shared';
 import { GeminiAdapter } from './adapters/geminiAdapter.js';
 import { traceWriter } from './traceWriter.js';
+import { MODEL_CONFIG } from '../config/models.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,7 +33,7 @@ fastify.post('/request', async (request, reply) => {
   reply.raw.setHeader('Connection', 'keep-alive');
   reply.raw.flushHeaders();
 
-  const model = 'gemini-2.5-flash-lite';
+  const model = MODEL_CONFIG.default;
   const adapter = new GeminiAdapter({ model });
   
   const reqStart = performance.now();
@@ -47,19 +48,19 @@ fastify.post('/request', async (request, reply) => {
   // Track partial trace data
   const partialTrace: any = {
     request_id,
-    session_id: sessionId,
+    session_id: sessionId ?? ('session_' + crypto.randomUUID()),  // default until client sends it
     ts_start,
     trigger: "explicit", // Defaulting for now
     provider: "google",
     model,
     effort: "low", // Defaulting
-    config_id: configId,
+    config_id: configId ?? 'cfg_default',
     input: {
-      crop_px: [context?.cropBounds?.w || 1024, context?.cropBounds?.h || 1024],
+      crop_px: context?.cropPx ? [context.cropPx.w, context.cropPx.h] : [1024, 1024],
       format: format,
       bytes: Math.floor((imageBase64?.length || 0) * 0.75),
-      zoom: 1, // Defaulting
-      stroke_count: context?.shapes?.length || 0,
+      zoom: context?.zoom || 1,
+      stroke_count: context?.strokeCount || 0,
       prompt_chars: prompt?.length || 0,
     },
     latency_ms: {
@@ -88,14 +89,39 @@ fastify.post('/request', async (request, reply) => {
   pendingTraces.set(request_id, partialTrace);
 
   try {
-    const signal = request.raw.destroyed ? AbortSignal.abort() : new AbortController().signal;
-    request.raw.on('close', () => {
-      // If closed prematurely and not already completed
+    const abortController = new AbortController();
+    const signal = abortController.signal;
+    let closeTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    // Listen on the TCP socket, not on request.raw.
+    // request.raw 'close' fires when the POST body is consumed (immediately after
+    // reply.raw.flushHeaders()), which is NOT client disconnect.
+    // socket 'close' fires only when the TCP connection is actually torn down.
+    request.raw.socket?.on('close', () => {
+      // Ignore if the server already ended the response normally
+      if (reply.raw.writableEnded) return;
       if (pendingTraces.has(request_id) && outcome === 'accepted') {
-        outcome = 'cancelled';
-        finalizeTrace(request_id, 'cancelled');
+        // Debounce to allow an in-flight /metrics ping to arrive first
+        closeTimeout = setTimeout(() => {
+          if (pendingTraces.has(request_id) && outcome === 'accepted') {
+            outcome = 'cancelled';
+            abortController.abort(new Error("Client disconnected"));
+            finalizeTrace(request_id, 'cancelled');
+          }
+        }, 500);
       }
     });
+
+    const timeoutTimer = setTimeout(() => {
+      if (pendingTraces.has(request_id) && outcome === 'accepted') {
+        outcome = 'timeout';
+        errorMsg = 'Timeout limit exceeded';
+        partialTrace.error = errorMsg;
+        abortController.abort(new Error("Timeout limit exceeded"));
+        reply.raw.end();
+        finalizeTrace(request_id, 'timeout');
+      }
+    }, 22000);
 
     reply.raw.write(`data: ${JSON.stringify({ event: 'started', request_id })}\n\n`);
 
@@ -109,6 +135,7 @@ fastify.post('/request', async (request, reply) => {
         hasSentFirstByte = true;
         firstByteTime = performance.now();
         partialTrace.latency_ms.ttfb = firstByteTime - reqStart;
+        reply.raw.write(`data: ${JSON.stringify({ event: 'metrics-delta', segment: 'ttfb', ms: partialTrace.latency_ms.ttfb })}\n\n`);
       }
 
       if (event.type === 'content-delta') {
@@ -116,6 +143,7 @@ fastify.post('/request', async (request, reply) => {
           hasSentFirstToken = true;
           firstTokenTime = performance.now();
           partialTrace.latency_ms.ttft = firstTokenTime - firstByteTime;
+          reply.raw.write(`data: ${JSON.stringify({ event: 'metrics-delta', segment: 'ttft', ms: partialTrace.latency_ms.ttft })}\n\n`);
         }
         lastTokenTime = performance.now();
         
@@ -143,17 +171,25 @@ fastify.post('/request', async (request, reply) => {
         outcome = 'error';
         errorMsg = event.message;
         partialTrace.error = errorMsg;
+        // Forward the error to the client so the draft shape transitions to error state
+        reply.raw.write(`data: ${JSON.stringify({ event: 'error', message: errorMsg })}\n\n`);
       }
     }
     
     if (firstTokenTime > 0 && lastTokenTime >= firstTokenTime) {
       partialTrace.latency_ms.t_stream = lastTokenTime - firstTokenTime;
+      reply.raw.write(`data: ${JSON.stringify({ event: 'metrics-delta', segment: 't_stream', ms: partialTrace.latency_ms.t_stream })}\n\n`);
     }
 
+    // Tell the client the stream finished cleanly
+    if (outcome === 'accepted') {
+      reply.raw.write(`data: ${JSON.stringify({ event: 'done', trace: partialTrace })}\n\n`);
+    }
     reply.raw.write(`data: [DONE]\n\n`);
     reply.raw.end();
+    clearTimeout(timeoutTimer);
   } catch (err: any) {
-    outcome = 'error';
+    if (outcome === 'accepted') outcome = 'error';
     partialTrace.error = err.message;
     reply.raw.end();
   }
@@ -176,7 +212,7 @@ fastify.post('/request', async (request, reply) => {
 // Endpoint to receive ping
 fastify.post('/request/:id/metrics', async (request, reply) => {
   const { id } = request.params as any;
-  const { event, t_render, outcome } = request.body as any;
+  const { event, t_render, outcome: updatedOutcome } = request.body as any;
 
   if (pendingTraces.has(id)) {
     const trace = pendingTraces.get(id);
@@ -184,7 +220,14 @@ fastify.post('/request/:id/metrics', async (request, reply) => {
       trace.latency_ms.t_render = t_render;
       trace.latency_ms.e2e = trace.latency_ms.t_capture + trace.latency_ms.t_dispatch + trace.latency_ms.ttfb + trace.latency_ms.ttft + trace.latency_ms.t_stream + trace.latency_ms.t_render;
     }
-    finalizeTrace(id, outcome || 'accepted');
+    // If client explicitly superseded or cancelled, we finalize here.
+    // If it's just 'rendered' and we are already accepted, we finalize as accepted.
+    const finalOutcome = updatedOutcome || 'accepted';
+    
+    // We update the local variable in the request handler closure if possible?
+    // Not directly, but it doesn't matter because finalizeTrace deletes the trace from pendingTraces.
+    // The debounce will fail `pendingTraces.has(request_id)`.
+    finalizeTrace(id, finalOutcome);
   }
 
   return { success: true };
@@ -209,5 +252,27 @@ function finalizeTrace(request_id: string, finalOutcome: string) {
   
   pendingTraces.delete(request_id);
 }
+
+// Add permissive CORS for local dev (web on :5173 -> server on :3000)
+fastify.addHook('onSend', async (request, reply) => {
+  reply.header('Access-Control-Allow-Origin', '*');
+  reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  reply.header('Access-Control-Allow-Headers', 'Content-Type');
+});
+fastify.options('*', async (_req, reply) => { reply.code(204).send(); });
+
+// Content-type parser needed for JSON body on POST /request
+fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+  try { done(null, JSON.parse(body as string)); } catch (e: any) { done(e, null); }
+});
+
+const PORT = Number(process.env.PORT ?? 3000);
+fastify.listen({ port: PORT, host: '0.0.0.0' }, (err) => {
+  if (err) {
+    fastify.log.error(err);
+    process.exit(1);
+  }
+  console.log(`[slate-server] listening on http://0.0.0.0:${PORT}`);
+});
 
 export default fastify;

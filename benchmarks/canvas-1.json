@@ -1,0 +1,22 @@
+{
+  "store": {
+    "shape:dummy-1": {
+      "typeName": "shape",
+      "type": "draw",
+      "id": "shape:dummy-1",
+      "x": 10,
+      "y": 10,
+      "props": {
+        "segments": [],
+        "color": "black",
+        "size": 2
+      }
+    }
+  },
+  "experiment_region": {
+    "x": 0,
+    "y": 0,
+    "w": 800,
+    "h": 600
+  }
+}

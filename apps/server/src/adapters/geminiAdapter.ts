@@ -1,4 +1,4 @@
-import { ModelAdapter, ModelEvent } from '@slate/shared';
+import type { ModelAdapter, ModelEvent } from '@slate/shared';
 
 export interface GeminiConfig {
   model: string;
@@ -63,6 +63,10 @@ export class GeminiAdapter implements ModelAdapter {
         throw new Error("No response body");
       }
 
+      // TEMP DEBUG (step 3 — remove after usageMetadata shape confirmed for gemini-3.5-flash-lite)
+      // Log the raw response headers so we can see what the API returns before streaming
+      console.log('[geminiAdapter] response status:', response.status);
+
       // Convert body to async iterator if it's a stream
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
@@ -115,6 +119,11 @@ export class GeminiAdapter implements ModelAdapter {
       }
 
       if (finalUsageMetadata) {
+        // TEMP DEBUG — log raw usageMetadata shape so we can verify token-extraction logic
+        // for gemini-3.5-flash-lite matches what gemini-2.5-flash-lite returned.
+        // Remove this log once confirmed (step 4).
+        console.log('[geminiAdapter] usageMetadata:', JSON.stringify(finalUsageMetadata, null, 2));
+
         const candidatesTokenCount = finalUsageMetadata.candidatesTokenCount || 0;
         const promptTokenCount = finalUsageMetadata.promptTokenCount || 0;
         const cacheRead = finalUsageMetadata.cachedContentTokenCount || 0;
